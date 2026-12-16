@@ -1,22 +1,23 @@
 # capture-mcp
 
-把 USB HDMI 采集卡变成 AI 的"眼睛"：通过 MCP 让模型查看另一台电脑的屏幕。
+把 USB HDMI 采集卡变成 AI 的"眼睛"，再配上一块 ESP32 USB-HID 桥接器当"手"：通过同一个 MCP 服务，模型既能查看另一台电脑的屏幕，也能在那台电脑上真实地打字、移动鼠标和点击。
 
-只需要一根 HDMI 线和一个 USB HDMI 采集卡（免驱，系统里通常识别为 UVC 摄像头）：
-
-- **看图**：截取整屏（叠加 A1–H5 网格）、放大局部读小字、等待画面变化。
+- **看图**：截取整屏（叠加 A1–H5 网格）、放大局部读小字、等待画面变化；被看的电脑不需要安装任何软件。
 - **读字**：`read_screen` 用 OCR 把屏幕读成保留排版的纯文本，不返回图片，省 token、速度快。
-- **只读**：不发送键鼠操作；被看的那台电脑不需要安装任何软件。
+- **物理键鼠（可选）**：插上刷好固件的 ESP32-S2，通过 Wi-Fi 提供 14 个键盘/鼠标工具：文本输入、组合键、移动、点击、拖动、滚轮、一键松开全部键鼠、Wi-Fi 配网。
+- **单服务闭环**：看图、读屏、键鼠控制都在 `capture-card` 这一个 MCP 服务里，模型可以"截图 → 操作 → 再看一眼确认"。
 
-为本地（尤其是端侧量化）多模态模型做了取舍：工具少、参数宽松、报错自带示例；黑屏或无信号时只返回文字提示，不把黑图交给模型编故事。
+为本地（尤其是端侧量化）多模态模型做了取舍：参数宽松、报错自带示例；黑屏或无信号时只返回文字提示，不把黑图交给模型编故事。
 
 ## 工作原理
 
 ```
 被看的电脑 ──HDMI──▶ USB HDMI 采集卡 ──USB──▶ 运行 capture-mcp 的电脑 ──stdio──▶ MCP 客户端 / 模型
+    ▲                                                    ▲
+    └── USB 口 ◀── ESP32-S2 USB-HID ◀── 2.4GHz Wi-Fi ─────┘   （可选，用于物理键鼠控制）
 ```
 
-采集卡在运行 capture-mcp 的电脑上就是一个摄像头设备。MCP 服务器读取它的画面，再以图片或 OCR 文本的形式交给模型。
+采集卡在运行 capture-mcp 的电脑上就是一个摄像头设备；MCP 服务器读取画面，再以图片或 OCR 文本交给模型。ESP32-S2 插在被控电脑的 USB 口上，枚举为真实的 USB 键盘和鼠标，运行 capture-mcp 的电脑通过局域网 HTTP 控制它。
 
 ## 环境要求
 
@@ -24,6 +25,7 @@
 - USB HDMI 采集卡（UVC 免驱；常见 MS2109/MS2130 芯片，设备名可能显示为 `USB Video`）
 - 被看的电脑有 HDMI 输出；建议分辨率 16:9（如 1920×1080），显示模式设为"复制"
 - Windows 10/11、Linux 或 macOS
+- 可选（键鼠控制）：ESP32-S2 开发板（如 LOLIN S2 Mini，4MB Flash），固件源码在 [`esp32-hid/`](esp32-hid/README.md)，编译刷写方法见该目录的 README
 - **Windows 注意**：虚拟环境路径尽量短（如 `C:\venvs\capmcp`）。路径过长时 OpenCV 会报 `DLL load failed: 文件名或扩展名太长`
 
 ## 安装
@@ -50,6 +52,7 @@ sh ./install.sh --ocr
 
 - 加 `-Ocr`（Windows）或 `--ocr`（Linux/macOS）安装 OCR 读屏工具 `read_screen`；不加时只有截图类工具。
 - 模型**不支持图片输入**时用 `-TextOnly` / `--text-only`：自动安装 OCR 并启用纯文字模式。
+- 键鼠控制工具只依赖 Python 标准库，默认包含在服务里，不需要额外安装 Python 包。
 - 也可以先下载源码压缩包解压，再运行 `install.ps1` / `install.sh`。
 
 ### 方式二：用 pip 安装
@@ -75,13 +78,14 @@ Linux / macOS 装好 `ocr` 即可；RapidOCR 首次使用会自动下载约 5 MB
 
 ## 快速开始
 
-1. **接好硬件**：采集卡插到运行 capture-mcp 的电脑，另一台电脑的 HDMI 输出接采集卡输入。被看的电脑按 `Win+P` 选"复制"，分辨率设为 16:9，并关闭睡眠和屏保。
-2. **自检**（可选，但建议第一次运行时做）：
+1. **接好采集卡**：采集卡插到运行 capture-mcp 的电脑，另一台电脑的 HDMI 输出接采集卡输入。被看的电脑按 `Win+P` 选"复制"，分辨率设为 16:9，并关闭睡眠和屏保。
+2. **（可选）接好 ESP32 键鼠桥接器**：把刷好 `esp32-hid/` 固件的 ESP32-S2 插到被控电脑的 USB 口，并让它连上 2.4GHz Wi-Fi（首次配网：连接开放热点 `ESP32-HID-Setup`，打开 `http://192.168.4.1/` 选择网络；或使用 MCP 的 `wifi_connect`）。capture-mcp 会自动发现它，不需要手动填 IP。
+3. **自检**（可选，但建议第一次运行时做）：
 
    ```bash
    # <venv python>：Windows 为 C:\Users\<用户名>\.capture-mcp\venv\Scripts\python.exe
    #               Linux/macOS 为 ~/.capture-mcp/venv/bin/python
-   <venv python> -m capture_mcp --list          # 列出设备，说明会用哪个、为什么
+   <venv python> -m capture_mcp --list          # 列出视频设备，说明会用哪个、为什么
    <venv python> -m capture_mcp --ocr-test      # 不用采集卡，测试 OCR 引擎和速度
    <venv python> -m capture_mcp --probe         # 抓一帧保存为 probe.jpg / probe_grid.jpg
    <venv python> -m capture_mcp --probe --ocr   # 再打印这一帧的 read_screen 识别结果
@@ -90,7 +94,7 @@ Linux / macOS 装好 `ocr` 即可；RapidOCR 首次使用会自动下载约 5 MB
    确认选中的是采集卡而不是笔记本摄像头，`probe.jpg` 里是另一台电脑的画面。
    `--probe` 会短暂占用采集卡；如果 MCP 服务已在运行，先停掉它再测。
 
-3. **配置 MCP 客户端**，然后重启客户端。
+4. **配置 MCP 客户端**，然后重启客户端。ESP32 键鼠不需要单独再配一个 MCP 服务，重启后在同一个 `capture-card` 服务里会看到 `hid_status`、`mouse_move`、`keyboard_type` 等工具。
 
 ## 接入 MCP 客户端
 
@@ -110,9 +114,10 @@ Linux / macOS 装好 `ocr` 即可；RapidOCR 首次使用会自动下载约 5 MB
 
 `command` 填 venv 里 python 的绝对路径（Linux/macOS 为 `~/.capture-mcp/venv/bin/python`）。
 
-- `env` 可以留空：设备由模型通过 `list_devices` / `select_device` 选择并记住。
-- 想固定设备，在 `env` 里设置 `CAPTURE_DEVICE`（序号或名称片段）。
-- 纯文字模式：在 `env` 里设置 `"CAPTURE_TEXT_ONLY": "1"`。
+- `env` 可以留空：采集卡由模型通过 `list_devices` / `select_device` 选择并记住；ESP32 通过 UDP 广播自动发现。
+- 想固定采集卡，设置 `CAPTURE_DEVICE`（序号或名称片段）；想固定 ESP32 或处于 AP 配网模式，设置 `ESP32_HID_HOST`（如 `192.168.4.1`）。
+- 纯文字模式：设置 `"CAPTURE_TEXT_ONLY": "1"`。
+- 不需要键鼠工具时：设置 `"CAPTURE_HID": "0"`。
 - 完整环境变量见[配置](#配置环境变量)。
 
 各客户端配置位置：
@@ -139,6 +144,8 @@ OpenCode 示例：
 }
 ```
 
+之前单独配置过 `esp32-hid` MCP 的，可以直接删掉那一条；键鼠工具已经合并到 `capture-card` 里。
+
 调试 MCP 服务器可以用 MCP Inspector：
 
 ```bash
@@ -146,6 +153,8 @@ npx @modelcontextprotocol/inspector <venv python> -m capture_mcp
 ```
 
 ## 工具
+
+### 屏幕查看与设备选择
 
 | 工具 | 作用 | 参数（均可选） |
 |---|---|---|
@@ -166,6 +175,29 @@ npx @modelcontextprotocol/inspector <venv python> -m capture_mcp
 也接受 `"c 3"`、`"B2-D4"`、`"B2 to D4"`、`[100,200,500,600]`、`{"x1":..}` 和 0–1 的小数。
 
 **没配设备？** 不用手动配置。选择顺序为：本次运行中 `select_device` 的选择 → 环境变量 `CAPTURE_DEVICE` → 上次记住的设备（保存在 `~/.capture-mcp/settings.json`，按设备路径和 VID/PID 匹配）→ 自动（优先名字像采集卡的设备，跳过笔记本摄像头；有多块采集卡时选有画面的那块）。
+
+### 物理键鼠控制（ESP32-HID 桥接器）
+
+默认全部注册；设 `CAPTURE_HID=0` 可关闭。设备通过 UDP 广播（端口 4210）自动发现并缓存，也可以用 `ESP32_HID_HOST` 固定地址。
+
+| 工具 | 作用 | 参数 |
+|---|---|---|
+| `hid_discover` | UDP 广播发现设备，返回设备列表 JSON | 无 |
+| `hid_status` | 读取设备状态（模式、IP、SSID、`hid_ready` 等） | 无 |
+| `keyboard_type` | 输入字面文本（ASCII 可打印字符 + `\n` `\r` `\t`，非 ASCII 会被跳过，≤1024 字符） | `text` |
+| `keyboard_key` | 单键或组合键 | `keys`（如 `["CTRL","C"]`）或 `combo`（如 `"ctrl+c"`、`"win+r"`） |
+| `keyboard_release` | 松开全部键盘键 | 无 |
+| `mouse_move` | 相对移动指针（`dx` 正向右、`dy` 正向下，单次每轴 ±5000 像素） | `dx`, `dy` |
+| `mouse_click` | 在当前指针位置点击 | `button`（默认 `left`），`count`（1–5，默认 1） |
+| `mouse_drag` | 按住 → 相对移动 → 松开（移动失败也会松开） | `dx`, `dy`, `button` |
+| `mouse_scroll` | 滚动滚轮（正 `dy` 向上） | `dy`, `dx`（默认 0） |
+| `mouse_button` | 单独按下或松开鼠标键 | `button`, `action`: `down` / `up` |
+| `hid_release_all` | 松开全部键盘键和鼠标键（应急） | 无 |
+| `wifi_scan` | 扫描附近 2.4GHz Wi-Fi | 无 |
+| `wifi_connect` | 让 ESP32 连接 Wi-Fi（尝试 3 次，失败回退到配网热点） | `ssid`, `password`（可空） |
+| `wifi_forget` | 清除保存的 Wi-Fi 并重启到 AP 配网模式 | 无 |
+
+参数做了宽松解析：数字可以是字符串（`"10"`），键名不区分大小写，`keys` 也可以是 `"ctrl+c"` 这样的字符串，`combo` 也可以是数组。
 
 ## OCR 读屏（read_screen）
 
@@ -223,11 +255,31 @@ Windows 中文识别器认英文和数字较弱（如 `Invoice`→`lnvoice`、`x
 
 - 不注册 `screenshot` / `zoom`；
 - `wait_for_change` 改为等待文字变化，并直接返回变化的行；
-- 服务端说明也换成纯文字版。
+- 服务端说明也换成纯文字版；
+- 键鼠工具照常可用，模型可以"读屏 → 操作 → 再读屏"。
 
 不支持图片的模型应该用这个模式。
 
 **局限**：OCR 会认错字（尤其中文识别器认英文和数字），也看不到图标和图片内容；Windows 自带 OCR 需要对应语言包。需要逐字准确的内容，多模态模型可以再用 `zoom` 核对。
+
+## 物理键鼠控制（ESP32-HID）
+
+采集卡负责"看"，ESP32-S2 负责"动手"：板子插在被控电脑的 USB 口上，被系统识别为真实的 USB 键盘和鼠标；运行 capture-mcp 的电脑通过 2.4GHz Wi-Fi 用 HTTP API 驱动它。
+
+**准备**
+
+1. 按 [`esp32-hid/README.md`](esp32-hid/README.md) 编译并刷写固件（Arduino ESP32 core 4.0.0 + ArduinoJson 6.21.3）。
+2. 首次使用先配网：设备没有保存的 Wi-Fi 时会开开放热点 `ESP32-HID-Setup`，本机连上后访问 `http://192.168.4.1/`，在网页里选择 2.4GHz 网络并填密码。也可以把 `ESP32_HID_HOST` 设为 `192.168.4.1`，用 `wifi_scan` / `wifi_connect` 配网。
+3. 配网成功后设备加入局域网，工具会自动发现它。调用 `hid_status` 确认 `hid_ready: true`。
+
+**模型怎么操作**
+
+- 鼠标只有**相对位移**：`mouse_move` 的 `dx/dy` 是像素偏移，不是屏幕绝对坐标。系统指针加速会让实际移动距离和数值略有差异，所以用小步移动：`screenshot` → `mouse_move` → `screenshot` 确认位置 → `mouse_click`。
+- `keyboard_type` 适合输文本、网址、密码（只支持 ASCII；中文会被设备跳过）；快捷键用 `keyboard_key`，如 `combo="ctrl+c"`、`"alt+tab"`、`"win+r"`，或 `keys=["CTRL","SHIFT","ESC"]`。
+- 每次输入后重新截图或 `read_screen` 验证结果；任何键或鼠标按钮可能卡住时调用 `hid_release_all`。
+- 完整操作指引和系统提示词见 [`SYSTEM_PROMPT.md`](SYSTEM_PROMPT.md)，面向 agent 的步骤见 [`AGENTS.md`](AGENTS.md)。
+
+**安全提醒**：ESP32-HID 等价于远程键鼠，默认没有鉴权，只用于可信局域网，不要把设备和端口暴露到公网。设备插在哪台电脑上，键鼠就作用于哪台电脑——调试时注意目标电脑的前台窗口，重要操作前让模型先确认目标。
 
 ## 配置（环境变量）
 
@@ -267,23 +319,41 @@ Windows 中文识别器认英文和数字较弱（如 `Invoice`→`lnvoice`、`x
 | `CAPTURE_OCR_GRAPHICS` | `1` | 是否报告没有文字的图片/图形区域 |
 | `CAPTURE_TEXT_MAX_CHARS` | `8000` | `read_screen` 输出上限，超出会截断并提示用 `region` |
 
+**ESP32 键鼠桥接器**
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `CAPTURE_HID` | `1` | 是否注册 ESP32 键鼠工具；`0` = 不提供 |
+| `ESP32_HID_HOST` | 空 | 固定设备地址：`host`、`host:port` 或 `http://host:port`；设置后跳过 UDP 发现。AP 配网模式可设为 `192.168.4.1` |
+| `ESP32_HID_PORT` | `80` | 设备 HTTP 端口（`ESP32_HID_HOST` 没写端口时使用） |
+| `ESP32_HID_TOKEN` | 空 | 设置后每个请求带 `X-HID-Token` 请求头 |
+| `ESP32_HID_DISCOVERY_PORT` | `4210` | UDP 发现端口 |
+| `ESP32_HID_TIMEOUT_MS` | `4000` | 默认 HTTP 超时（毫秒）；`keyboard_type` 和 `wifi_connect` 会按需放宽 |
+| `ESP32_HID_DEBUG` | 空 | 设为 `1` 时把调试日志写到 stderr |
+
 ## 常见问题
 
-- **打不开设备 / 有画面但读不到帧**：设备被 OBS、相机应用、浏览器标签页或另一个 MCP 实例占用（UVC 设备通常独占）。关掉后再试。
-- **选错设备**：让模型调用 `list_devices` / `select_device`；或者在客户端配置里写死 `CAPTURE_DEVICE`。
-- **1080p 很卡**：确认 `list_devices` 里编码是 MJPG；不是的话换 `CAPTURE_BACKEND=msmf` 或降低分辨率。
+- **打不开采集卡 / 有画面但读不到帧**：设备被 OBS、相机应用、浏览器标签页或另一个 MCP 实例占用（UVC 设备通常独占）。关掉后再试。
+- **选错采集卡**：让模型调用 `list_devices` / `select_device`；或者在客户端配置里写死 `CAPTURE_DEVICE`。
+- **采集画面很卡**：确认 `list_devices` 里编码是 MJPG；不是的话换 `CAPTURE_BACKEND=msmf` 或降低分辨率。
 - **黑屏 / 无信号**：检查另一台电脑是否开机、休眠，HDMI 线是否插紧；工具会返回 `NO IMAGE: screen is completely black`。
 - **画面四周有黑边 / 坐标偏**：确认 `CAPTURE_AUTOCROP=1`，或把源电脑分辨率设为和采集分辨率同比例（16:9）。
 - **首次调用慢**：首次调用才打开设备（Windows 上 1–6 秒），之后设备保持打开；使用期间截图很快。
 - **read_screen 认错字**：OCR 的局限。先用 `--ocr-test` 看引擎效果；Windows 上可试 `CAPTURE_OCR_SCALE=1.5`，或安装 `ocr-rapid` 并设 `CAPTURE_OCR_ENGINE=rapid`。
 - **read_screen 提示 OCR 不可用**：Windows 上安装 `ocr` 并确认已装 OCR 语言包；其他系统安装 `ocr`（RapidOCR）。
 - **模型说看不到图**：客户端可能没把工具返回的图片交给模型。设置 `CAPTURE_SAVE_DIR` 保存图片排查。
+- **找不到 ESP32 设备（`No ESP32-HID device found`）**：确认板子已通电、插好，并和本机在同一个 2.4GHz Wi-Fi。设备处于 AP 配网模式时，让本机连上热点 `ESP32-HID-Setup` 并设置 `ESP32_HID_HOST=192.168.4.1`，或调用 `hid_discover` 查看；检查本机防火墙是否允许 UDP 4210 和到设备的 HTTP 访问。
+- **鼠标点不准 / 移动距离和预期不同**：鼠标是相对位移且系统有指针加速；小步移动并截图确认位置后再点击。
+- **打不出中文**：ESP32 按 US 布局发送按键，只支持 ASCII，中文和 emoji 会被跳过（返回的 `skipped` 会计数）。
+- **按键或鼠标卡住**：调用 `hid_release_all`；网页控制台顶栏也有"松开全部按键"按钮。
+- **ESP32 连不上 Wi-Fi**：ESP32-S2 只支持 2.4GHz；先用 `wifi_scan` 确认能看到目标 SSID，再检查密码。
 
 更多排错（含代理、权限、Linux 设备访问等）见 [AGENTS.md](AGENTS.md)。
 
 ## 更多文档
 
-- [AGENTS.md](AGENTS.md)：给 AI agent / 开发者的安装、接入、验证步骤与完整排错表
+- [AGENTS.md](AGENTS.md)：给 AI agent / 开发者的安装、接入、验证步骤、操作规范与完整排错表
 - [SYSTEM_PROMPT.md](SYSTEM_PROMPT.md)：给模型的系统提示词（中英文，含纯文字模式）
+- [esp32-hid/README.md](esp32-hid/README.md)：ESP32-S2 USB-HID 桥接器的硬件、固件编译刷写、HTTP API 与安全说明
 - 运行测试：`pip install -e ".[ocr,dev]" && pytest`
 - 许可证：[MIT](LICENSE)

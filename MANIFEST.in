@@ -1,3 +1,6 @@
 include LICENSE README.md AGENTS.md SYSTEM_PROMPT.md install.ps1 install.sh mcp-config.example.json
 recursive-include tests *.py
+recursive-include esp32-hid *.md *.ino *.h *.html *.py
 global-exclude __pycache__ *.py[cod]
+prune esp32-hid/build
+prune esp32-hid/.tools

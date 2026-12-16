@@ -65,6 +65,7 @@ class Config:
     ocr_det_size: int = 960     # RapidOCR: text detection on a screen scaled to this long side (0 = full); measured: same accuracy, ~2x faster
     ocr_graphics: bool = True   # also report large non-text areas (images, charts)
     text_max_chars: int = 8000  # cap on read_screen output
+    hid_tools: bool = True      # register the ESP32 USB-HID keyboard/mouse tools
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -91,6 +92,7 @@ class Config:
             ocr_det_size=_int("CAPTURE_OCR_DET_SIZE", 960),
             ocr_graphics=_bool("CAPTURE_OCR_GRAPHICS", True),
             text_max_chars=max(500, _int("CAPTURE_TEXT_MAX_CHARS", 8000)),
+            hid_tools=_bool("CAPTURE_HID", True),
         )
 
     def detail_size(self, detail: str) -> int:

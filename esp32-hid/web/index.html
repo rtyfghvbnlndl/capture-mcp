@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b13">
+<meta name="color-scheme" content="dark">
+<title>ESP32 HID 控制台</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#070b13;--ln:#94aad224;--ln2:#94aad23d;--tx:#e9effb;--mu:#8fa0b9;--ac:#5b91ff;--ok:#38d9b0;--er:#ff6878;--mo:ui-monospace,Consolas,monospace}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--tx);background:radial-gradient(900px 520px at 88% -8%,#1e418c66,transparent 62%),var(--bg);overflow-x:hidden}
+button,input,textarea{font:inherit;color:inherit}
+[hidden],.hidden{display:none!important}
+:focus-visible{outline:2px solid var(--ac)}
+input:focus-visible,textarea:focus-visible{outline:0}
+h2{margin:0;font-size:15px}
+.topwrap{position:sticky;top:0;z-index:50;background:#070b13f5;border-bottom:1px solid var(--ln)}
+.top{max-width:1080px;margin:auto;padding:9px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand panic" "chips chips" "banner banner";gap:7px 10px;align-items:center}
+.brand{grid-area:brand;min-width:0}
+.brand h1{font-size:16px;font-weight:800;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:11.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips{grid-area:chips;display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.chip{display:inline-flex;align-items:center;gap:5px;flex:none;padding:4px 10px;border-radius:99px;border:1px solid var(--ln);background:#94aad212;color:#bdcbe0;font-size:11.5px;font-weight:600;white-space:nowrap}
+.chip:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.chip.ok{color:#82ecd0;background:#38d9b01a;border-color:#38d9b040}
+.chip.warn{color:#ffd18a;background:#ffbd5c1a;border-color:#ffbd5c42}
+.chip.bad{color:#ff9aa6;background:#ff68781a;border-color:#ff68784d}
+.panic{grid-area:panic;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;padding:6px 13px;border:0;border-radius:12px;background:linear-gradient(135deg,#ff5f6b,#dc3048);color:#fff;cursor:pointer;box-shadow:0 6px 18px #dc304852;touch-action:manipulation;user-select:none}
+.panic:active{transform:scale(.98)}
+.panic:disabled{opacity:.6;cursor:wait}
+.panic-main{font-size:13px;font-weight:800;line-height:1.15;white-space:nowrap}
+.panic-sub{font-size:9px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;opacity:.85}
+.banner{grid-area:banner;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 11px;border-radius:11px;border:1px solid #ff687859;background:#ff68781f;color:#ffc7cd;font-size:12.5px}
+.banner span{flex:1;min-width:0;overflow-wrap:anywhere}
+.tabs{max-width:1056px;width:calc(100% - 24px);margin:0 auto 9px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border:1px solid var(--ln);border-radius:15px;background:#94aad20d}
+.tab{min-height:42px;padding:6px 4px;border:0;border-radius:11px;background:none;color:var(--mu);font-size:13.5px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.tab.active{color:#fff;background:linear-gradient(135deg,#5b91ff52,#2bd4ee24)}
+main{max-width:1080px;margin:auto;padding:12px 12px 40px}
+.cols,.mouse-grid{display:grid;gap:12px}
+.card{min-width:0;padding:14px;border-radius:16px;border:1px solid var(--ln);background:#101a2beb}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.hint{margin:0;color:var(--mu);font-size:12.5px;line-height:1.65}
+.hint.err{color:var(--er)}.mt{margin-top:10px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.between{justify-content:space-between}.block{width:100%}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 15px;border-radius:12px;border:1px solid var(--ln2);background:#94aad214;font-size:14px;font-weight:650;cursor:pointer;touch-action:manipulation;user-select:none}
+.btn:active{transform:scale(.985)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.btn.primary{border-color:transparent;background:linear-gradient(135deg,#5b91ff,#3d6ff2);color:#fff;font-weight:700}
+.btn.danger{border-color:#ff687852;background:#ff68781a;color:#ff9ba6}
+.btn.sm{min-height:38px;padding:7px 12px;font-size:12.5px;border-radius:10px}
+.btn small{font-size:11px;font-weight:500;color:var(--mu)}
+.linkbtn{border:0;background:none;color:#9dc0ff;font-size:12.5px;font-weight:650;min-height:36px;padding:5px 8px;cursor:pointer}
+textarea,input[type=text],input[type=password]{width:100%;min-width:0;border-radius:12px;border:1px solid var(--ln2);background:#0a1322;font-size:16px;line-height:1.5;outline:0}
+textarea{min-height:108px;padding:11px 12px;resize:vertical;display:block}
+input[type=text],input[type=password]{min-height:46px;padding:0 12px}
+::placeholder{color:#5f7089}
+textarea:focus,input:focus{border-color:var(--ac);box-shadow:0 0 0 3px #5b91ff29}
+.result{margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--ln);background:#94aad20f;color:#cfdaeb;font-size:13.5px;line-height:1.65;overflow-wrap:anywhere}
+.result strong{display:block;font-size:14px;margin-bottom:2px}
+.result p{margin:4px 0 0}.result ol{margin:5px 0 0 19px;padding:0}
+.result code,.note code{font-family:var(--mo);font-size:12.5px;background:#ffffff14;padding:2px 6px;border-radius:6px;word-break:break-all}
+.result.ok{border-color:#38d9b052;background:#38d9b017;color:#b6f4e4}
+.result.warn{border-color:#ffbd5c52;background:#ffbd5c17;color:#ffe0b0}
+.result.err{border-color:#ff687859;background:#ff68781a;color:#ffc2c8}
+.empty{grid-column:1/-1;color:var(--mu);font-size:13px;line-height:1.65}
+.mods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.mod{min-height:50px;padding:6px 4px;border-radius:12px;border:1px solid var(--ln2);background:#94aad212;font-size:13.5px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;cursor:pointer;user-select:none;touch-action:manipulation}
+.mod small{font-size:9.5px;color:var(--mu)}
+.mod[aria-pressed=true]{border-color:var(--ac);background:linear-gradient(135deg,#5b91ff57,#2bd4ee33);color:#fff}
+.combo-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:46px;margin-top:10px;padding:8px 11px;border-radius:12px;border:1px dashed var(--ln2);background:#060c1873}
+.combo-preview code{font:700 15px var(--mo);color:#a8d2ff;overflow-wrap:anywhere}
+.letter-row{display:flex;gap:8px;margin-top:9px}
+.letter-row input{flex:1;text-align:center;font-weight:800;text-transform:uppercase}
+.letter-row .btn{flex:none}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.keys.f{grid-template-columns:repeat(6,minmax(0,1fr));margin-top:7px;gap:6px}
+.keybtn{min-height:46px;padding:6px 3px;border-radius:11px;border:1px solid var(--ln2);background:#94aad212;font-size:13px;font-weight:650;cursor:pointer;touch-action:manipulation;user-select:none}
+.keybtn:active{background:#5b91ff3d;border-color:var(--ac)}
+.keys.f .keybtn{min-height:44px;font-size:12px;padding:4px 2px;font-family:var(--mo)}
+.combos{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:7px}
+.btn.combo{min-height:44px;padding:8px 6px;border-radius:11px;font-family:var(--mo);font-size:12.5px}
+.pad-card{display:flex;flex-direction:column}
+.pad{position:relative;flex:1;min-height:250px;height:38vh;max-height:340px;border-radius:15px;border:1px dashed #78a0e657;background:radial-gradient(circle at 50% 32%,#5b91ff24,transparent 62%),#0a1322;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center}
+.pad.active{border-color:var(--ac)}
+.pad-inner{pointer-events:none;padding:18px;max-width:320px}
+.pad-title{font-size:17px;font-weight:800;margin-bottom:5px}
+.pad-sub{font-size:12.5px;color:var(--mu);line-height:1.65}
+.sens-row{display:flex;align-items:center;gap:10px;margin-top:9px;color:var(--mu);font-size:12.5px;font-weight:600}
+.sens-row input[type=range]{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--ac)}
+.sens-row output{flex:none;min-width:42px;text-align:right;color:#cfe3ff;font:700 13px var(--mo)}
+.mbtns,.scroll-main,.scroll-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mousebtn{flex-direction:column;gap:2px;min-height:58px;padding:8px 6px}
+.dragbtn{width:100%;margin-top:8px;min-height:52px;padding:8px 10px}
+.dragbtn[aria-pressed=true]{border-color:#ff6878a6;background:linear-gradient(135deg,#ff687842,#ffa05a26);color:#ffe0e3}
+.drag-state{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:12.5px;color:var(--mu);font-weight:600}
+.drag-state.on{color:#ffb3bc}
+.state-dot{width:8px;height:8px;border-radius:50%;background:#5a6b84}
+.drag-state.on .state-dot{background:var(--er)}
+.tickrow{flex-wrap:nowrap;margin-bottom:9px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:1;min-width:0;padding:4px;border:1px solid var(--ln);border-radius:12px;background:#94aad20d}
+.seg button{min-height:44px;border:0;border-radius:9px;background:none;color:var(--mu);font-size:13px;font-weight:700;cursor:pointer}
+.seg button[aria-pressed=true]{background:#5b91ff42;color:#fff}
+.scrollbtn{flex-direction:column;gap:1px;min-height:66px;padding:8px 6px}
+.scroll-side{margin-top:8px}
+.scrollside{min-height:44px;padding:7px 6px;font-size:13px}
+.kvbox{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:7px}
+.kv{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border-radius:11px;border:1px solid var(--ln);background:#070c1652}
+.kv span{font-size:11px;color:var(--mu)}
+.kv b{font-size:13px;font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+.note{margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid #ffbd5c47;background:#ffbd5c14;color:#ffe0b4;font-size:12.5px;line-height:1.7;overflow-wrap:anywhere}
+.divider{height:1px;background:var(--ln);margin:12px 0}
+.field{margin-top:10px}
+.field label{display:block;margin:0 0 5px;font-size:12.5px;font-weight:650;color:#c2cfe3}
+.pwbox{display:flex;border:1px solid var(--ln2);border-radius:12px;background:#0a1322}
+.pwbox:focus-within{border-color:var(--ac);box-shadow:0 0 0 3px #5b91ff29}
+.pwbox input{flex:1;min-width:0;border:0;background:none;box-shadow:none;border-radius:12px 0 0 12px}
+.pwbtn{flex:none;min-width:60px;border:0;border-left:1px solid var(--ln);border-radius:0 12px 12px 0;background:none;color:#a9c8ff;font-size:13px;font-weight:650;cursor:pointer}
+.scanrow .hint{flex:1;min-width:140px}
+.netlist{display:flex;flex-direction:column;gap:6px;margin:9px 0 2px;max-height:238px;overflow-y:auto}
+.netlist:empty{display:none}
+.net{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:8px 10px;border-radius:12px;border:1px solid var(--ln);background:#94aad20a;text-align:left;cursor:pointer;touch-action:manipulation}
+.net.selected{border-color:var(--ac);background:#5b91ff21}
+.net-ssid{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:650}
+.net-meta{display:flex;align-items:center;gap:6px;flex:none;color:var(--mu);font-size:11px;white-space:nowrap}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px}
+.bars i{display:block;width:3px;border-radius:2px;background:#94aad238}
+.bars i:nth-child(1){height:5px}.bars i:nth-child(2){height:8px}.bars i:nth-child(3){height:11px}.bars i:nth-child(4){height:14px}
+.bars i.on{background:var(--ok)}
+.lock{padding:2px 6px;border-radius:99px;border:1px solid #ffbd5c47;color:#ffd08a;font-size:10.5px;font-weight:650}
+.ops{display:flex;flex-direction:column;gap:8px}
+details.card.logs{padding:0;overflow:hidden}
+.logs summary{display:flex;align-items:center;gap:10px;min-height:50px;padding:12px 15px;cursor:pointer;font-size:14.5px;font-weight:800;list-style:none}
+.logs summary::-webkit-details-marker{display:none}
+.logs summary #logMeta{flex:1;text-align:right;font-weight:500}
+.logbody{padding:0 15px 14px;border-top:1px solid var(--ln)}
+.loglist{max-height:300px;overflow-y:auto;padding-top:4px}
+.logrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 8px;align-items:baseline;padding:7px 0;border-bottom:1px solid #94aad214;font-size:12.5px}
+.logrow:last-child{border-bottom:0}
+.lt{color:var(--mu);font:11px var(--mo)}
+.ll{font-weight:650;overflow-wrap:anywhere}
+.ls{font-size:10px;font-weight:800;padding:2px 6px;border-radius:99px;background:#38d9b01f;color:var(--ok)}
+.logrow.err .ls{background:#ff68781f;color:var(--er)}
+.ld{grid-column:1/-1;color:var(--mu);font-size:12px;overflow-wrap:anywhere}
+.logfoot{display:flex;justify-content:flex-end;margin-top:8px}
+.toasts{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:100;display:flex;flex-direction:column;gap:8px;width:min(92vw,430px);pointer-events:none}
+.toast{padding:11px 14px;border-radius:12px;border:1px solid var(--ln2);border-left:3px solid var(--ac);background:#10192af7;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere;transition:opacity .2s}
+.toast.ok{border-left-color:var(--ok)}.toast.warn{border-left-color:#ffbd5c}.toast.err{border-left-color:var(--er)}
+.toast.out{opacity:0}
+@media(min-width:640px){.keys{grid-template-columns:repeat(6,minmax(0,1fr))}.keys.f{grid-template-columns:repeat(12,minmax(0,1fr))}}
+@media(min-width:760px){.top{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand chips panic" "banner banner banner";padding:10px 16px 9px;gap:10px 14px}.chips{justify-content:center}.tabs{max-width:1048px;width:calc(100% - 32px);margin-bottom:10px}.tab{min-height:44px;font-size:14px}main{padding:16px 16px 52px}}
+@media(min-width:840px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.cols>.span2{grid-column:1/-1}.card{padding:17px}.mouse-grid{grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);align-items:stretch}.mouse-side{display:flex;flex-direction:column;gap:12px;min-width:0}.mouse-side>.card{flex:1}.pad{height:auto;min-height:400px;max-height:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="topwrap">
+<header class="top">
+  <div class="brand"><h1>ESP32 HID 控制台</h1><div class="sub" id="devSub">正在读取设备信息…</div></div>
+  <div class="chips" aria-label="设备状态"><span class="chip" id="chipWifi">Wi-Fi 读取中…</span><span class="chip" id="chipIp">IP —</span><span class="chip" id="chipHid">HID 读取中…</span></div>
+  <button id="panic" class="panic" type="button" aria-label="松开全部按键和鼠标按钮（Release All）"><span class="panic-main">松开全部按键</span><span class="panic-sub">Release All</span></button>
+  <div id="offlineBanner" class="banner hidden" role="alert"><span id="offlineMsg">无法连接设备。</span><button id="btnBannerRetry" class="btn sm" type="button">重试</button></div>
+</header>
+<nav class="tabs" id="tabs" role="tablist" aria-label="控制面板分区">
+  <button class="tab active" type="button" role="tab" id="tab-keyboard" data-tab="keyboard" aria-selected="true" aria-controls="panel-keyboard" tabindex="0">键盘</button>
+  <button class="tab" type="button" role="tab" id="tab-mouse" data-tab="mouse" aria-selected="false" aria-controls="panel-mouse" tabindex="-1">鼠标</button>
+  <button class="tab" type="button" role="tab" id="tab-wifi" data-tab="wifi" aria-selected="false" aria-controls="panel-wifi" tabindex="-1">Wi-Fi</button>
+  <button class="tab" type="button" role="tab" id="tab-device" data-tab="device" aria-selected="false" aria-controls="panel-device" tabindex="-1">设备</button>
+</nav>
+</div>
+<main>
+<section class="panel" id="panel-keyboard" role="tabpanel" aria-labelledby="tab-keyboard" data-panel="keyboard">
+  <div class="cols">
+    <section class="card span2">
+      <div class="card-h"><h2>文本输入</h2><span class="hint">仅支持 ASCII 可打印字符、换行与 Tab</span></div>
+      <textarea id="txt" rows="4" placeholder="输入要发送的英文、数字或符号…" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="要发送的文本"></textarea>
+      <div class="row between mt"><span class="hint">Ctrl + Enter 快速发送</span><button id="btnType" class="btn primary" type="button">发送文本</button></div>
+      <div id="typeResult" class="result hidden" role="status"></div>
+      <p class="hint mt">键盘默认 US 布局；中文请先切换目标电脑输入法。文本仅支持 ASCII，其余字符会被跳过。</p>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>修饰键 + 组合键</h2><button id="btnClearMods" class="linkbtn hidden" type="button">清除修饰键</button></div>
+      <p class="hint">点亮修饰键（可多选、粘滞），再按特殊键，或输入单个字母/数字发送；再次点击取消。</p>
+      <div class="mods" id="modBtns" role="group" aria-label="粘滞修饰键">
+        <button type="button" class="mod" data-mod="CTRL" aria-pressed="false">CTRL</button>
+        <button type="button" class="mod" data-mod="SHIFT" aria-pressed="false">SHIFT</button>
+        <button type="button" class="mod" data-mod="ALT" aria-pressed="false">ALT</button>
+        <button type="button" class="mod" data-mod="GUI" aria-pressed="false">WIN<small>GUI</small></button>
+      </div>
+      <div class="combo-preview"><span class="hint">将发送</span><code id="comboPreview">—</code></div>
+      <div class="letter-row"><input id="letter" type="text" maxlength="1" placeholder="字母或数字，如 C" aria-label="单个字母或数字键" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="btnCombo" class="btn" type="button" disabled>发送组合</button></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>快捷组合键</h2><span class="hint">固定组合，不叠加修饰键</span></div>
+      <div class="combos" id="combos"></div>
+    </section>
+    <section class="card span2">
+      <div class="card-h"><h2>特殊按键</h2><span id="keyStatus" class="hint" role="status"></span></div>
+      <div id="keysBox"><div class="keys" id="specialKeys"></div><div class="keys f" id="fKeys"></div></div>
+      <p class="hint mt">点亮修饰键后点击特殊键即发送“修饰键 + 该键”；未点亮时直接发送该键。</p>
+    </section>
+  </div>
+</section>
+<section class="panel" id="panel-mouse" role="tabpanel" aria-labelledby="tab-mouse" data-panel="mouse" hidden>
+  <div class="mouse-grid">
+    <section class="card pad-card">
+      <div class="card-h"><h2>触摸板</h2><span class="hint">移动指针</span></div>
+      <div id="pad" class="pad" role="application" aria-label="触摸板：滑动移动鼠标指针，轻点发送左键单击">
+        <div class="pad-inner"><div class="pad-title">在此滑动移动指针</div><div class="pad-sub">触摸滑动移动指针，轻点左键<br>电脑：按住鼠标左键拖动，轻点左键</div></div>
+      </div>
+      <div class="sens-row"><label for="sens">灵敏度</label><input id="sens" type="range" min="0.5" max="3" step="0.1" value="1.5"><output id="sensOut" for="sens">1.5×</output></div>
+    </section>
+    <div class="mouse-side">
+      <section class="card">
+        <div class="card-h"><h2>鼠标按键</h2></div>
+        <div class="mbtns">
+          <button id="btnLeft" class="btn mousebtn" type="button"><span>左键</span><small>单击</small></button>
+          <button id="btnRight" class="btn mousebtn" type="button"><span>右键</span><small>单击</small></button>
+          <button id="btnMiddle" class="btn mousebtn" type="button"><span>中键</span><small>单击</small></button>
+          <button id="btnDouble" class="btn mousebtn" type="button"><span>双击</span><small>左键 ×2</small></button>
+        </div>
+        <button id="btnDrag" class="btn dragbtn" type="button" aria-pressed="false">按住左键（拖拽锁）</button>
+        <div id="dragState" class="drag-state"><span class="state-dot" aria-hidden="true"></span><span id="dragBadge">左键：松开</span></div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>滚轮</h2></div>
+        <div class="row tickrow"><span class="hint">每次滚动</span>
+          <div class="seg" id="tickSeg" role="group" aria-label="每次滚动格数"><button type="button" data-tick="1" aria-pressed="false">1 格</button><button type="button" data-tick="3" aria-pressed="true">3 格</button><button type="button" data-tick="5" aria-pressed="false">5 格</button></div>
+        </div>
+        <div class="scroll-main">
+          <button id="scrollUp" class="btn scrollbtn" type="button"><span>↑ 向上滚动</span><small data-tlabel>3 格</small></button>
+          <button id="scrollDown" class="btn scrollbtn" type="button"><span>↓ 向下滚动</span><small data-tlabel>3 格</small></button>
+        </div>
+        <div class="scroll-side">
+          <button id="scrollLeft" class="btn scrollside" type="button">← 左滚 <small data-tlabel>3 格</small></button>
+          <button id="scrollRight" class="btn scrollside" type="button">右滚 → <small data-tlabel>3 格</small></button>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+<section class="panel" id="panel-wifi" role="tabpanel" aria-labelledby="tab-wifi" data-panel="wifi" hidden>
+  <div class="cols">
+    <section class="card">
+      <div class="card-h"><h2>当前连接</h2><button id="btnWifiRefresh" class="btn sm" type="button">刷新状态</button></div>
+      <div id="wifiCurrent" class="kvbox"><div class="empty">正在读取…</div></div>
+      <div id="apHint" class="note hidden"></div>
+      <div class="divider"></div>
+      <button id="btnForget" class="btn danger block" type="button">忘记 Wi-Fi 并重启</button>
+      <p class="hint mt">清除已保存的 Wi-Fi，并重启到 AP 配网模式。</p>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>连接新 Wi-Fi</h2></div>
+      <div class="row scanrow"><button id="btnScan" class="btn" type="button">扫描附近 Wi-Fi</button><span id="scanInfo" class="hint" role="status">扫描或手动输入</span></div>
+      <div id="netList" class="netlist" aria-busy="false" aria-label="附近网络列表"></div>
+      <div class="field"><label for="ssid">网络名称（SSID）</label><input id="ssid" type="text" maxlength="32" placeholder="选择上方网络或手动输入" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+      <div class="field"><label for="pw">密码</label><div class="pwbox"><input id="pw" type="password" maxlength="64" placeholder="开放网络可留空" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"><button id="btnPw" class="pwbtn" type="button" aria-label="显示密码" aria-pressed="false">显示</button></div></div>
+      <button id="btnConnect" class="btn primary block mt" type="button">连接</button>
+      <div id="wifiResult" class="result hidden" role="status"></div>
+      <p class="hint mt">连接最多约需 20 秒，请保持页面打开。设备仅支持 2.4 GHz Wi-Fi。</p>
+    </section>
+  </div>
+</section>
+<section class="panel" id="panel-device" role="tabpanel" aria-labelledby="tab-device" data-panel="device" hidden>
+  <div class="cols">
+    <section class="card">
+      <div class="card-h"><h2>设备信息</h2><button id="btnDevRefresh" class="btn sm" type="button">刷新状态</button></div>
+      <div id="devInfo" class="kvbox"><div class="empty">正在读取设备信息…</div></div>
+      <div id="mcpNote" class="note">同一局域网内 MCP 服务会自动发现本设备（UDP 4210 / mDNS <code>esp32-hid.local</code>）。</div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>设备操作</h2></div>
+      <div class="ops">
+        <button id="btnReboot" class="btn danger block" type="button">重启设备</button>
+        <div id="devResult" class="result hidden" role="status"></div>
+        <p class="hint">重启期间会短暂离线，上线后页面自动恢复。紧急释放请用顶部“松开全部按键”。</p>
+      </div>
+    </section>
+    <div class="span2">
+      <details class="card logs" id="logCard">
+        <summary><span>最近请求结果</span><span id="logMeta" class="hint">暂无记录</span></summary>
+        <div class="logbody"><div id="logList" class="loglist"><div class="empty">暂无记录</div></div><div class="logfoot"><button id="btnClearLog" class="btn sm" type="button">清空记录</button></div></div>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const pad2=n=>String(n).padStart(2,'0');
+const S={status:null,online:false,req:null,sw:false,offLog:false,mods:[],keyBusy:false,typing:false,scanning:false,connecting:false,forgetBusy:false,rebooting:false,ticks:3,networks:[],leftDown:false,dragBusy:false,relBusy:false,px:0,py:0,moving:false,moveTimer:null,lastMove:0,lastErr:0,logs:[]};
+
+/* fetch wrapper: JSON in/out, timeout via AbortController, network/HTTP/timeout errors */
+async function api(path,body,opt={}){
+ const ctl=new AbortController(),ms=opt.timeout||(body===undefined?5000:8000),timer=setTimeout(()=>ctl.abort(),ms);
+ const init={method:body===undefined?'GET':'POST',headers:{},signal:ctl.signal};
+ if(body!==undefined){init.headers['Content-Type']='application/json';init.body=JSON.stringify(body)}
+ if(opt.keepalive)init.keepalive=true;
+ try{
+  let res,text;
+  try{res=await fetch(path,init);text=await res.text()}
+  catch(e){
+   if(e&&e.name==='AbortError'){const x=new Error(`请求超时（${Math.round(ms/100)/10} 秒）`);x.timeout=true;throw x}
+   const x=new Error('网络错误：无法连接设备');x.network=true;throw x;
+  }
+  let data=null;try{data=text?JSON.parse(text):{}}catch(e){}
+  if(!res.ok||!data||data.ok!==true){const x=new Error(data&&data.error||(!data?'设备响应格式异常':`设备返回错误（HTTP ${res.status}）`));x.status=res.status;x.data=data;throw x}
+  return data;
+ }finally{clearTimeout(timer)}
+}
+
+/* toast + in-page request log */
+function toast(msg,type='info'){
+ const box=$('toasts');while(box.children.length>=4)box.firstChild.remove();
+ const el=document.createElement('div');el.className='toast '+type;el.textContent=msg;box.appendChild(el);
+ setTimeout(()=>{el.classList.add('out');setTimeout(()=>el.remove(),220)},type==='err'?4200:2600);
+}
+function log(label,ok,detail=''){
+ S.logs.unshift({t:new Date(),label,ok:!!ok,detail});if(S.logs.length>30)S.logs.pop();renderLogs();
+}
+function renderLogs(){
+ const rows=S.logs.map(x=>`<div class="logrow ${x.ok?'ok':'err'}"><span class="lt">${pad2(x.t.getHours())}:${pad2(x.t.getMinutes())}:${pad2(x.t.getSeconds())}</span><span class="ll">${esc(x.label)}</span><span class="ls">${x.ok?'OK':'失败'}</span>${x.detail?`<span class="ld">${esc(x.detail)}</span>`:''}</div>`).join('');
+ $('logMeta').textContent=S.logs.length?S.logs.length+' 条':'暂无记录';$('logList').innerHTML=rows||'<div class="empty">暂无记录</div>';
+}
+
+/* status: chips, current Wi-Fi card, device info, offline banner, auto refresh */
+const chip=(el,text,cls='')=>{el.textContent=text;el.className='chip '+cls};
+const kv=(k,v)=>`<div class="kv"><span>${esc(k)}</span><b>${esc(v==null||v===''?'—':v)}</b></div>`;
+const stripLocal=h=>String(h||'esp32-hid').replace(/\.local\.?$/i,'')||'esp32-hid';
+function fmtUptime(ms){
+ if(typeof ms!=='number'||!isFinite(ms)||ms<0)return '—';
+ let s=Math.floor(ms/1000);const d=Math.floor(s/86400);s-=d*86400;
+ return (d>0?d+' 天 ':'')+pad2(Math.floor(s/3600))+':'+pad2(Math.floor(s%3600/60))+':'+pad2(s%60);
+}
+function renderWifiCurrent(d){
+ const ap=d.mode==='ap',apSsid=d.ap_ssid||(ap?d.ssid:'')||'ESP32-HID-Setup',apIp=d.ap_ip||'192.168.4.1';
+ $('wifiCurrent').innerHTML=kv('模式',ap?'AP 配网模式':'Station 已连接')+kv('SSID',d.ssid)+kv('IP 地址',d.ip)+kv('信号强度',typeof d.rssi==='number'?d.rssi+' dBm':'—')+kv('主机名',d.hostname);
+ const hint=$('apHint');
+ if(ap){hint.innerHTML=`当前为 AP 配网模式：连接热点 <code>${esc(apSsid)}</code> 后访问 <code>http://${esc(apIp)}/</code> 配网，成功后设备将切换到路由器网络。`;hint.classList.remove('hidden')}else hint.classList.add('hidden');
+}
+function renderDevInfo(d){
+ const mode=d.mode==='ap'?'AP 配网模式（ap）':(d.mode==='sta'?'Station 已连接（sta）':(d.mode||'—'));
+ const port=d.discovery_port==null?4210:d.discovery_port,host=stripLocal(d.hostname);
+ $('devInfo').innerHTML=kv('设备标识',d.device)+kv('设备名称',d.name)+kv('固件版本',d.version?'v'+d.version:'—')+kv('芯片',d.chip)+kv('MAC 地址',d.mac)+kv('工作模式',mode)+kv('IP 地址',d.ip)+kv('Wi-Fi SSID',d.ssid)+kv('信号强度',typeof d.rssi==='number'?d.rssi+' dBm':'—')+kv('运行时间',fmtUptime(d.uptime_ms))+kv('主机名',d.hostname)+kv('发现端口','UDP '+port);
+ $('mcpNote').innerHTML=`同一局域网内 MCP 服务会自动发现本设备（UDP ${esc(port)} / mDNS <code>${esc(host)}.local</code>）。`;
+}
+function renderOnline(d){
+ S.sw=false;$('devSub').textContent=`${d.name||'esp32-hid'} · v${d.version||'—'}`;
+ const ap=d.mode==='ap';
+ chip($('chipWifi'),ap?`AP 配网模式${d.ssid?' · '+d.ssid:''}`:`已连接${d.ssid?' · '+d.ssid:''}`,ap?'warn':'ok');
+ chip($('chipIp'),`IP ${d.ip||'—'}`);chip($('chipHid'),d.hid_ready?'USB HID 就绪':'USB HID 未就绪',d.hid_ready?'ok':'bad');
+ $('offlineBanner').classList.add('hidden');renderWifiCurrent(d);renderDevInfo(d);syncWifi();
+}
+function renderOffline(err){
+ const msg=err&&err.message||'未知错误';
+ $('offlineMsg').textContent=`设备离线：${msg}。请确认本机与设备在同一网络后重试。`;
+ $('offlineBanner').classList.remove('hidden');
+ chip($('chipWifi'),'设备离线','bad');chip($('chipIp'),'IP —');chip($('chipHid'),'HID 未知');
+ if(!S.status)$('devSub').textContent='设备离线 · 等待重新连接';
+ $('wifiCurrent').innerHTML='<div class="empty">设备离线，无法读取当前连接。</div>';$('apHint').classList.add('hidden');
+ $('devInfo').innerHTML=`<div class="empty">无法连接设备：${esc(msg)}</div>`;syncWifi();
+}
+function refreshStatus(){
+ if(S.req)return S.req;
+ S.req=(async()=>{
+  try{
+   const d=await api('/api/status',undefined,{timeout:4500}),was=!S.online;
+   S.status=d;S.online=true;
+   if(was&&S.offLog)log('设备重新上线',true,`${d.ip||''}${d.mode==='ap'?' · AP':''}`);
+   S.offLog=false;renderOnline(d);return true;
+  }catch(e){
+   const was=S.online;S.online=false;S.sw=false;
+   if(was||!S.offLog){log('连接设备',false,e.message);S.offLog=true}
+   renderOffline(e);return false;
+  }finally{S.req=null}
+ })();
+ return S.req;
+}
+const editing=()=>{const a=document.activeElement;return !!a&&['txt','ssid','pw','letter'].includes(a.id)};
+const canAuto=()=>!document.hidden&&!S.sw&&!S.req&&!S.connecting&&!S.scanning&&!S.forgetBusy&&!editing();
+async function manualRefresh(btn){
+ S.sw=false;const old=btn?btn.textContent:'';
+ if(btn){btn.disabled=true;btn.textContent='检查中…'}
+ const ok=await refreshStatus();
+ if(btn){btn.textContent=old;btn.disabled=false}
+ syncWifi();if(!ok)toast('仍无法连接设备，请检查网络','err');
+}
+function markSwitching(wifiText,ipText){
+ S.sw=true;chip($('chipWifi'),wifiText,'warn');chip($('chipIp'),ipText||'新 IP 获取中','warn');syncWifi();
+}
+
+/* tabs */
+const tabs=[...document.querySelectorAll('#tabs [data-tab]')],panels=[...document.querySelectorAll('[data-panel]')];
+function switchTab(name,focus){
+ tabs.forEach(t=>{const on=t.dataset.tab===name;t.classList.toggle('active',on);t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;if(on&&focus)t.focus()});
+ panels.forEach(p=>p.hidden=p.dataset.panel!==name);
+ if((name==='wifi'||name==='device')&&canAuto())refreshStatus();
+}
+tabs.forEach((t,i)=>{
+ t.onclick=()=>switchTab(t.dataset.tab);
+ t.addEventListener('keydown',e=>{
+  let k=i;
+  if(e.key==='ArrowRight')k=(i+1)%tabs.length;else if(e.key==='ArrowLeft')k=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')k=0;else if(e.key==='End')k=tabs.length-1;else return;
+  e.preventDefault();switchTab(tabs[k].dataset.tab,true);
+ });
+});
+
+/* keyboard: text, sticky modifiers, special keys, fixed quick combos */
+const MODS=['CTRL','SHIFT','ALT','GUI'];
+const SPECIAL=[['ESC','Esc'],['TAB','Tab'],['ENTER','Enter'],['BACKSPACE','Backspace'],['DELETE','Delete'],['INSERT','Insert'],['HOME','Home'],['END','End'],['PAGEUP','PgUp'],['PAGEDOWN','PgDn'],['UP','↑','方向键 上'],['DOWN','↓','方向键 下'],['LEFT','←','方向键 左'],['RIGHT','→','方向键 右']];
+const COMBOS=[['Ctrl+C','CTRL,C'],['Ctrl+V','CTRL,V'],['Ctrl+X','CTRL,X'],['Ctrl+Z','CTRL,Z'],['Ctrl+A','CTRL,A'],['Ctrl+S','CTRL,S'],['Alt+Tab','ALT,TAB'],['Alt+F4','ALT,F4'],['Win+R','GUI,R'],['Win+D','GUI,D'],['Win+E','GUI,E'],['Ctrl+Shift+Esc','CTRL,SHIFT,ESC'],['Alt+Enter','ALT,ENTER']];
+const activeMods=()=>MODS.filter(m=>S.mods.includes(m));
+const fmtKeys=ks=>ks.map(k=>k==='GUI'?'WIN':k).join(' + ');
+function updatePreview(){
+ const lv=$('letter').value,parts=activeMods().concat(lv?[lv]:[]);
+ $('comboPreview').textContent=parts.length?fmtKeys(parts):'—';
+ $('btnCombo').disabled=!lv||S.keyBusy;$('btnClearMods').classList.toggle('hidden',!S.mods.length);
+}
+function renderMods(){
+ [...$('modBtns').querySelectorAll('[data-mod]')].forEach(b=>b.setAttribute('aria-pressed',S.mods.includes(b.dataset.mod)));updatePreview();
+}
+function sendLetter(){
+ const k=$('letter').value;if(!k){toast('请输入一个字母或数字','warn');return}sendKeys(activeMods().concat(k));
+}
+async function sendKeys(keys){
+ if(S.keyBusy)return;
+ S.keyBusy=true;updatePreview();
+ const st=$('keyStatus');st.classList.remove('err');st.textContent='发送中…';
+ try{
+  await api('/api/keyboard/key',{keys},{timeout:6000});
+  st.textContent=`已发送：${fmtKeys(keys)}`;log(fmtKeys(keys),true);
+ }catch(e){
+  st.textContent=`发送失败：${e.message}`;st.classList.add('err');log(fmtKeys(keys),false,e.message);toast(`按键发送失败：${e.message}`,'err');
+ }finally{S.keyBusy=false;updatePreview()}
+}
+async function sendText(){
+ if(S.typing)return;
+ const text=$('txt').value,res=$('typeResult');
+ if(!text.length){setResult(res,'warn','请先输入要发送的文本。');$('txt').focus();return}
+ S.typing=true;const btn=$('btnType');btn.disabled=true;btn.textContent='发送中…';
+ try{
+  const d=await api('/api/keyboard/type',{text},{timeout:Math.min(60000,12000+text.length*20)});
+  const typed=Number(d.typed)||0,skipped=Number(d.skipped)||0;
+  if(skipped>0){
+   setResult(res,'warn',`<strong>已发送（部分跳过）</strong>发送 ${typed} 个，跳过 ${skipped} 个不支持的字符（仅支持 ASCII、换行、Tab）。`);
+   log('发送文本',true,`发送 ${typed}，跳过 ${skipped}`);toast(`有 ${skipped} 个字符不受支持，已跳过`,'warn');
+  }else{setResult(res,'ok',`<strong>发送成功</strong>已发送 ${typed} 个字符。`);log('发送文本',true,`发送 ${typed} 个字符`)}
+ }catch(e){
+  setResult(res,'err',`<strong>发送失败</strong>${esc(e.message)}`);log('发送文本',false,e.message);toast(`文本发送失败：${e.message}`,'err');
+ }finally{S.typing=false;btn.disabled=false;btn.textContent='发送文本'}
+}
+$('specialKeys').innerHTML=SPECIAL.map(k=>`<button type="button" class="keybtn" data-key="${k[0]}" aria-label="${esc(k[2]||k[1])}">${esc(k[1])}</button>`).join('');
+$('fKeys').innerHTML=Array.from({length:12},(_,i)=>`<button type="button" class="keybtn" data-key="F${i+1}">F${i+1}</button>`).join('');
+$('combos').innerHTML=COMBOS.map(c=>`<button type="button" class="btn combo" data-keys="${c[1]}">${esc(c[0])}</button>`).join('');
+$('btnType').onclick=sendText;
+$('txt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();sendText()}});
+$('modBtns').onclick=e=>{const b=e.target.closest('[data-mod]');if(!b)return;const m=b.dataset.mod,i=S.mods.indexOf(m);if(i<0)S.mods.push(m);else S.mods.splice(i,1);renderMods()};
+$('btnClearMods').onclick=()=>{S.mods=[];renderMods()};
+$('letter').addEventListener('input',e=>{const el=e.target;el.value=el.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(-1);updatePreview()});
+$('letter').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendLetter()}});
+$('btnCombo').onclick=()=>{if(!$('btnCombo').disabled)sendLetter()};
+$('keysBox').onclick=e=>{const b=e.target.closest('[data-key]');if(b)sendKeys(activeMods().concat(b.dataset.key))};
+$('combos').onclick=e=>{const b=e.target.closest('[data-keys]');if(b)sendKeys(b.dataset.keys.split(','))};
+
+/* mouse trackpad: pointer events, tap = left click, throttled single-flight moves */
+const pad=$('pad'),MI=30;
+let pid=null,psx=0,psy=0,plx=0,ply=0,pst=0,pdist=0,pdrag=false,pgx=0,pgy=0;
+const sens=()=>{const v=parseFloat($('sens').value);return isFinite(v)?v:1.5};
+const updateSens=()=>{$('sensOut').textContent=sens().toFixed(1)+'×'};
+function actionError(msg){const now=Date.now();if(now-S.lastErr>2500){S.lastErr=now;toast(msg,'err')}}
+function scheduleMove(){
+ if(S.moveTimer)return;
+ S.moveTimer=setTimeout(()=>{S.moveTimer=null;flushMove()},Math.max(0,MI-(performance.now()-S.lastMove)));
+}
+async function flushMove(){
+ if(S.moving)return;
+ const ix=Math.trunc(S.px),iy=Math.trunc(S.py);if(!ix&&!iy)return;
+ S.px-=ix;S.py-=iy;S.moving=true;S.lastMove=performance.now();
+ let ok=true;
+ try{await api('/api/mouse/move',{dx:ix,dy:iy},{timeout:3000})}
+ catch(e){ok=false;S.px=0;S.py=0;if(S.moveTimer){clearTimeout(S.moveTimer);S.moveTimer=null}actionError(`鼠标移动失败：${e.message}`)}
+ finally{S.moving=false;if(ok&&(Math.abs(S.px)>=1||Math.abs(S.py)>=1))scheduleMove()}
+}
+function padDown(e){
+ if(pid!==null||(e.pointerType==='mouse'&&e.button!==0)||e.isPrimary===false)return;
+ pid=e.pointerId;psx=plx=e.clientX;psy=ply=e.clientY;pst=performance.now();pdist=pgx=pgy=0;pdrag=false;
+ try{pad.setPointerCapture(e.pointerId)}catch(_e){}
+ pad.classList.add('active');e.preventDefault();
+}
+function padMove(e){
+ if(e.pointerId!==pid)return;
+ e.preventDefault();
+ const dx=e.clientX-plx,dy=e.clientY-ply;plx=e.clientX;ply=e.clientY;if(!dx&&!dy)return;
+ pdist=Math.max(pdist,Math.sqrt((e.clientX-psx)**2+(e.clientY-psy)**2));
+ const s=sens();
+ if(!pdrag){
+  pgx+=dx*s;pgy+=dy*s;
+  if(pdist>=5){pdrag=true;S.px+=pgx;S.py+=pgy;pgx=pgy=0;scheduleMove()}
+ }else{S.px+=dx*s;S.py+=dy*s;scheduleMove()}
+}
+function padEnd(e,tap){
+ if(e.pointerId!==pid)return;
+ const id=pid,was=pdrag,isTap=tap&&!was&&pdist<5&&performance.now()-pst<300;
+ pid=null;pdrag=false;pad.classList.remove('active');
+ try{if(pad.hasPointerCapture&&pad.hasPointerCapture(id))pad.releasePointerCapture(id)}catch(_e){}
+ if(isTap){pgx=pgy=0;mouseClick('left',1,null,'左键单击（触摸板）');return}
+ if(!was){if(Math.abs(pgx)>=1||Math.abs(pgy)>=1){S.px+=pgx;S.py+=pgy;scheduleMove()}pgx=pgy=0}
+}
+pad.addEventListener('pointerdown',padDown);
+pad.addEventListener('pointermove',padMove,{passive:false});
+pad.addEventListener('pointerup',e=>padEnd(e,true));
+pad.addEventListener('pointercancel',e=>padEnd(e,false));
+pad.addEventListener('lostpointercapture',e=>padEnd(e,false));
+pad.addEventListener('contextmenu',e=>e.preventDefault());
+$('sens').addEventListener('input',updateSens);
+
+/* mouse buttons, drag lock, scroll buttons */
+async function mouseClick(button,count,btn,label){
+ if(btn&&btn.disabled)return;
+ if(btn)btn.disabled=true;
+ try{await api('/api/mouse/click',{button,count:count||1},{timeout:4000});log(label||'鼠标单击',true)}
+ catch(e){log(label||'鼠标单击',false,e.message);toast(`${label||'鼠标点击'}失败：${e.message}`,'err')}
+ finally{if(btn)btn.disabled=false}
+}
+function renderDrag(){
+ const b=$('btnDrag');
+ b.disabled=S.dragBusy;b.setAttribute('aria-pressed',S.leftDown);b.textContent=S.dragBusy?'处理中…':(S.leftDown?'松开左键（拖拽锁已开启）':'按住左键（拖拽锁）');
+ $('dragState').classList.toggle('on',S.leftDown);
+ $('dragBadge').textContent=S.dragBusy?'正在发送…':(S.leftDown?'左键：按住中（拖拽锁）':'左键：松开');
+}
+async function toggleDrag(){
+ if(S.dragBusy)return;
+ const target=!S.leftDown,label=target?'左键按住（拖拽锁）':'左键松开';S.dragBusy=true;renderDrag();
+ try{await api(target?'/api/mouse/down':'/api/mouse/up',{button:'left'},{timeout:4000});S.leftDown=target;log(label,true)}
+ catch(e){log(label,false,e.message);toast(`拖拽锁操作失败：${e.message}`,'err')}
+ finally{S.dragBusy=false;renderDrag()}
+}
+[['btnLeft','left',1,'左键单击'],['btnRight','right',1,'右键单击'],['btnMiddle','middle',1,'中键单击'],['btnDouble','left',2,'左键双击']].forEach(([id,button,count,label])=>{$(id).onclick=function(){mouseClick(button,count,this,label)}});
+$('btnDrag').onclick=toggleDrag;
+function refreshTicks(){
+ [...$('tickSeg').querySelectorAll('[data-tick]')].forEach(b=>b.setAttribute('aria-pressed',parseInt(b.dataset.tick,10)===S.ticks));
+ [...document.querySelectorAll('[data-tlabel]')].forEach(el=>{el.textContent=S.ticks+' 格'});
+}
+async function scrollAction(dy,dx,btn,label){
+ if(btn&&btn.disabled)return;
+ if(btn)btn.disabled=true;
+ try{await api('/api/mouse/scroll',{dy,dx},{timeout:4000});log(label,true)}
+ catch(e){log(label,false,e.message);toast(`滚动失败：${e.message}`,'err')}
+ finally{if(btn)btn.disabled=false}
+}
+$('tickSeg').onclick=e=>{const b=e.target.closest('[data-tick]');if(!b)return;const v=parseInt(b.dataset.tick,10);if(v===1||v===3||v===5){S.ticks=v;refreshTicks()}};
+[['scrollUp',1,0,'上'],['scrollDown',-1,0,'下'],['scrollLeft',0,-1,'左'],['scrollRight',0,1,'右']].forEach(([id,fy,fx,name])=>{
+ $(id).onclick=function(){const n=S.ticks;scrollAction(fy*n,fx*n,this,`滚轮 ${name} ${n} 格`)};
+});
+
+/* panic: release all keys + mouse buttons (keepalive), clears drag lock and sticky mods */
+async function releaseAll(silent){
+ if(S.relBusy)return;
+ S.relBusy=true;const btn=$('panic'),had=S.leftDown;btn.disabled=true;
+ try{
+  await api('/api/hid/release',{},{timeout:4000,keepalive:true});
+  S.leftDown=false;S.dragBusy=false;S.mods=[];renderMods();renderDrag();
+  log('松开全部按键',true,had?'已释放并清除拖拽锁':'已释放全部按键与鼠标按钮');
+  if(!silent)toast('已松开全部按键和鼠标按钮','ok');
+ }catch(e){log('松开全部按键',false,e.message);if(!silent)toast(`释放失败：${e.message}`,'err')}
+ finally{S.relBusy=false;btn.disabled=false}
+}
+$('panic').onclick=()=>releaseAll(false);
+
+/* wifi: scan, connect (30 s timeout), forget, password toggle */
+function setResult(el,kind,html){el.className='result '+kind;el.innerHTML=html}
+function syncWifi(){
+ const scan=$('btnScan'),con=$('btnConnect'),fg=$('btnForget'),rf=$('btnWifiRefresh');if(!scan)return;
+ scan.disabled=S.scanning||S.connecting||S.forgetBusy||S.sw;scan.textContent=S.scanning?'扫描中…':'扫描附近 Wi-Fi';
+ con.disabled=S.connecting||S.scanning||S.forgetBusy||S.sw;con.textContent=S.connecting?'连接中…':'连接';
+ fg.disabled=S.forgetBusy||S.connecting||S.scanning||S.sw;fg.textContent=S.forgetBusy?'正在清除…':'忘记 Wi-Fi 并重启';
+ rf.disabled=S.connecting||S.forgetBusy||S.scanning;
+}
+function netBars(pct){
+ const lvl=pct>=75?4:pct>=50?3:pct>=25?2:pct>0?1:0;let h='';
+ for(let i=1;i<=4;i++)h+=`<i${i<=lvl?' class="on"':''}></i>`;
+ return `<span class="bars" aria-hidden="true">${h}</span>`;
+}
+function renderNets(){
+ const list=$('netList');if(!S.networks.length){list.innerHTML='';return}
+ list.innerHTML=S.networks.map(n=>{
+  const raw=n.ssid==null?'':String(n.ssid),name=raw||'（隐藏网络）';
+  const pct=typeof n.rssi==='number'&&isFinite(n.rssi)?Math.max(0,Math.min(100,Math.round((n.rssi+95)*2))):0;
+  const meta=netBars(pct)+`<span>${pct}%</span>`+(n.secure?'<span class="lock">加密</span>':'<span class="lock">开放</span>');
+  return `<button type="button" class="net" data-ssid="${esc(raw)}" aria-label="选择网络 ${esc(name)}，信号 ${pct}%${n.secure?'，已加密':'，开放网络'}"><span class="net-ssid">${esc(name)}</span><span class="net-meta">${meta}</span></button>`;
+ }).join('');
+}
+async function wifiScan(){
+ if(S.scanning)return;
+ S.scanning=true;syncWifi();
+ const info=$('scanInfo'),list=$('netList');
+ info.classList.remove('err');info.textContent='正在扫描，可能需要几秒钟…';list.setAttribute('aria-busy','true');list.innerHTML='';
+ try{
+  const d=await api('/api/wifi/scan',undefined,{timeout:20000});
+  S.networks=Array.isArray(d.networks)?d.networks:[];
+  renderNets();info.textContent=S.networks.length?`发现 ${S.networks.length} 个网络，点击填入 SSID`:'未发现网络，可手动输入';
+  log('扫描 Wi-Fi',true,`${S.networks.length} 个网络`);
+ }catch(e){
+  S.networks=[];info.textContent=`扫描失败：${e.message}`;info.classList.add('err');log('扫描 Wi-Fi',false,e.message);toast(`扫描失败：${e.message}`,'err');
+ }finally{S.scanning=false;list.setAttribute('aria-busy','false');syncWifi()}
+}
+async function wifiConnect(){
+ if(S.connecting||S.sw)return;
+ const ssid=$('ssid').value,pw=$('pw').value,res=$('wifiResult');
+ if(!ssid.length){setResult(res,'warn','请输入或选择 Wi-Fi 名称（SSID）。');$('ssid').focus();return}
+ const wasAp=(S.status&&S.status.mode==='ap')||location.hostname==='192.168.4.1';
+ S.connecting=true;syncWifi();
+ setResult(res,'info',`<strong>连接中…</strong>正在连接 Wi-Fi「${esc(ssid)}」，最多约 20 秒，请保持页面打开。`);
+ try{
+  const d=await api('/api/wifi/connect',{ssid,password:pw},{timeout:30000});
+  if(d.connected===true){
+   if(wasAp){
+    const host=stripLocal(S.status&&S.status.hostname),urls=[];
+    if(d.ip)urls.push(`<code>http://${esc(d.ip)}/</code>`);
+    urls.push(`<code>http://${esc(host)}.local/</code>`);
+    setResult(res,'ok big',`<strong>Wi-Fi 已连接，页面即将断开</strong><p>请将当前设备重新连接到 Wi-Fi「${esc(ssid)}」，然后在浏览器打开：</p><p>${urls.join(' 或 ')}</p><p>若打不开，请等几秒重试，或从路由器确认设备的新 IP。</p>`);
+    markSwitching('正在切换 Wi-Fi…',d.ip?'新 IP '+d.ip:'新 IP 获取中');
+   }else{
+    const old=S.status&&S.status.ip,extra=d.ip?(old&&d.ip!==old?`IP 已变为 <code>http://${esc(d.ip)}/</code>，若失联请改用新地址或 <code>http://${esc(stripLocal(S.status&&S.status.hostname))}.local/</code>。`:`当前地址：<code>http://${esc(d.ip)}/</code>。`):'';
+    setResult(res,'ok big',`<strong>Wi-Fi 已连接</strong><p>设备已连接到「${esc(ssid)}」。${extra}</p>`);refreshStatus();
+   }
+   log('连接 Wi-Fi '+ssid,true,d.ip||'');
+  }else{
+   const m=d.message||'拒绝连接或信号太弱';
+   setResult(res,'err',`<strong>连接失败</strong><p>${esc(m)}。请检查密码和信号后重试。</p>`);log('连接 Wi-Fi '+ssid,false,m);toast('Wi-Fi 连接失败','err');refreshStatus();
+  }
+ }catch(e){
+  log('连接 Wi-Fi '+ssid,false,e.message);
+  let body;
+  if(e.timeout)body='<strong>连接超时（约 30 秒）</strong><p>设备可能仍在连接，或已切换网络导致页面失联。若本页无法使用，请重新连接设备所在网络后再访问；AP 配网地址为 <code>http://192.168.4.1/</code>。</p>';
+  else if(e.network)body='<strong>无法收到设备响应</strong><p>若设备已切换到新 Wi-Fi，请将本机连接到该 Wi-Fi，再打开 <code>http://&lt;设备IP&gt;/</code> 或 <code>http://esp32-hid.local/</code>。</p>';
+  else body=`<strong>连接失败</strong><p>${esc(e.message)}</p>`;
+  setResult(res,'err',body);toast('Wi-Fi 连接未成功','err');refreshStatus();
+ }finally{S.connecting=false;syncWifi()}
+}
+async function forgetWifi(){
+ if(S.forgetBusy||S.connecting||S.sw)return;
+ const cur=S.status||{},apSsid=cur.ap_ssid||(cur.mode==='ap'?cur.ssid:'')||'ESP32-HID-Setup',apIp=cur.ap_ip||'192.168.4.1';
+ if(!window.confirm(`确定要忘记已保存的 Wi-Fi 并重启设备吗？\n\n设备将清除 Wi-Fi 配置，重启后进入 AP 配网模式（热点 ${apSsid}，${apIp}）。`))return;
+ S.forgetBusy=true;syncWifi();const res=$('wifiResult');
+ try{
+  await api('/api/wifi/forget',{},{timeout:8000});
+  log('忘记 Wi-Fi',true,'设备重启到 AP 配网模式');$('pw').value='';
+  setResult(res,'ok big',`<strong>已清除 Wi-Fi 配置，设备正在重启</strong><p>请将本机连接到热点 <code>${esc(apSsid)}</code>（无密码），然后打开 <code>http://${esc(apIp)}/</code> 重新配网。</p>`);
+  markSwitching('正在重启为 AP 配网模式…','AP 热点 '+apSsid);
+ }catch(e){
+  setResult(res,'err',`<strong>操作失败</strong>${esc(e.message)}`);log('忘记 Wi-Fi',false,e.message);toast(`操作失败：${e.message}`,'err');refreshStatus();
+ }finally{S.forgetBusy=false;syncWifi()}
+}
+$('btnWifiRefresh').onclick=function(){manualRefresh(this)};
+$('btnBannerRetry').onclick=function(){manualRefresh(this)};
+$('btnForget').onclick=forgetWifi;
+$('btnScan').onclick=wifiScan;
+$('btnConnect').onclick=wifiConnect;
+$('netList').onclick=e=>{
+ const b=e.target.closest('button.net');if(!b)return;
+ const raw=b.dataset.ssid||'';$('ssid').value=raw;
+ [...$('netList').querySelectorAll('.net')].forEach(x=>x.classList.toggle('selected',x===b));
+ if(raw)$('pw').focus();
+};
+$('ssid').addEventListener('input',()=>{[...$('netList').querySelectorAll('.net.selected')].forEach(x=>x.classList.remove('selected'))});
+$('btnPw').onclick=function(){
+ const inp=$('pw'),show=inp.type==='password';inp.type=show?'text':'password';
+ this.textContent=show?'隐藏':'显示';this.setAttribute('aria-pressed',show);this.setAttribute('aria-label',show?'隐藏密码':'显示密码');
+};
+['ssid','pw'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();wifiConnect()}}));
+
+/* device: reboot + log controls */
+async function rebootDevice(){
+ if(S.rebooting||!window.confirm('确定要重启设备吗？\n\n重启期间 USB HID 与网页会短暂断开，设备重新上线后页面会自动恢复。'))return;
+ S.rebooting=true;const btn=$('btnReboot'),res=$('devResult');btn.disabled=true;btn.textContent='重启中…';
+ try{
+  await api('/api/system/reboot',{},{timeout:8000});
+  setResult(res,'ok','<strong>重启命令已发送</strong><p>设备正在重启，请等待几秒。页面会自动重试连接，也可稍后点击“刷新状态”。</p>');log('重启设备',true);
+ }catch(e){setResult(res,'err',`<strong>重启失败</strong>${esc(e.message)}`);log('重启设备',false,e.message);toast(`重启失败：${e.message}`,'err')}
+ finally{S.rebooting=false;btn.disabled=false;btn.textContent='重启设备'}
+}
+$('btnDevRefresh').onclick=function(){manualRefresh(this)};
+$('btnReboot').onclick=rebootDevice;
+$('btnClearLog').onclick=()=>{S.logs=[];renderLogs()};
+
+/* lifecycle: auto refresh every 5 s (paused when hidden/editing/busy), release drag lock when hidden */
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(S.leftDown)releaseAll(true)}
+ else if(canAuto())refreshStatus();
+});
+window.addEventListener('pagehide',()=>{if(S.leftDown)api('/api/hid/release',{},{timeout:3000,keepalive:true}).catch(()=>{})});
+setInterval(()=>{if(canAuto())refreshStatus()},5000);
+renderMods();refreshTicks();updateSens();renderDrag();renderLogs();syncWifi();refreshStatus();
+})();
+</script>
+</body>
+</html>

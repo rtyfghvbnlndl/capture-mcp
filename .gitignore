@@ -3,6 +3,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.tools/
 .venv/
 venv/
 .pytest_cache/

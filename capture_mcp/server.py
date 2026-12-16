@@ -14,6 +14,7 @@ import os
 import sys
 import time
 from datetime import datetime
+from functools import partial
 from typing import Annotated, Any
 
 import anyio
@@ -25,7 +26,7 @@ try:  # mcp >= 2
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
-from . import devices, imaging, layout, ocr, settings
+from . import devices, hid as hid_mod, imaging, layout, ocr, settings
 from .camera import CaptureError, Frame, Grabber, probe
 from .config import Config
 
@@ -36,7 +37,8 @@ grabber = Grabber(cfg)
 reader = ocr.ScreenReader(cfg)
 
 INSTRUCTIONS = """\
-Tools to look at another computer's screen through an HDMI capture card (view only, no mouse/keyboard).
+Tools to look at another computer's screen through an HDMI capture card and, through an ESP32 USB-HID bridge,
+control that computer's keyboard and mouse.
 How to use them well:
 1. Call screenshot first. The image has a grid: columns A,B,C... and rows 1,2,3...; each cell is labelled in its top-left corner.
 2. If text is small or you are not sure what it says, call zoom with the cell(s), e.g. zoom(region="C3") or zoom(region="B2:D3"). Do not guess unreadable text.
@@ -45,10 +47,18 @@ How to use them well:
 5. If a tool says the screen is blank / no signal, tell the user; do not describe an imaginary screen.
 6. If a tool reports a device error, or the picture is a camera view instead of a computer screen, call list_devices
    and then select_device with the capture card's index. The choice is remembered for next time.
+7. To operate the other computer, use the input tools (ESP32-HID bridge): move the pointer with mouse_move(dx, dy)
+   (relative pixels: +dx right, +dy down; NOT an absolute screen position), click with mouse_click, drag with
+   mouse_drag, scroll with mouse_scroll; type text with keyboard_type (ASCII only, other characters are skipped)
+   and press keys/shortcuts with keyboard_key (e.g. keys=["CTRL","C"] or combo="ctrl+c"). Call hid_status first
+   if the bridge may not be ready, or hid_discover to find it.
+8. After every input action, take a screenshot or read_screen again to verify the result and correct the pointer
+   position; use hid_release_all if a key or mouse button may be stuck.
 """
 
 TEXT_INSTRUCTIONS = """\
-Tools to read another computer's screen as text (OCR through an HDMI capture card; view only, no mouse/keyboard).
+Tools to read another computer's screen as text (OCR through an HDMI capture card) and, through an ESP32 USB-HID
+bridge, control that computer's keyboard and mouse.
 1. Call read_screen. It returns the text on the screen with its layout: separate areas ("── pane B1:H5 ──"), tables
    (cells joined by " | "), selected rows (▶ ...[selected]), buttons ([button]), colored or gray text ([red] [dim] ...).
 2. Positions use a grid over the screen: columns A-H left to right, rows 1-5 top to bottom ("B2:D4" = an area).
@@ -58,6 +68,10 @@ Tools to read another computer's screen as text (OCR through an HDMI capture car
 4. OCR can misread characters, and it cannot see pictures: "Non-text areas" lists where images or graphics are.
    Never invent text that is not in the result. If a tool says the screen is blank / no signal, tell the user.
 5. On a device error call list_devices, then select_device with the capture card's index.
+6. To operate the other computer, use mouse_move (relative pixels: +dx right, +dy down; not absolute), mouse_click,
+   mouse_drag, mouse_scroll, mouse_button, keyboard_type (ASCII only) and keyboard_key (e.g. keys=["CTRL","C"] or
+   combo="ctrl+c"). Call read_screen again after each action to verify the result; use hid_release_all if a key or
+   mouse button may be stuck. Call hid_status to check the bridge is ready, hid_discover to find it.
 """
 
 mcp = MCPServer("capture-card", instructions=TEXT_INSTRUCTIONS if cfg.text_only else INSTRUCTIONS)
@@ -503,3 +517,192 @@ if cfg.text_only or _ocr_installed():
 
     if cfg.ocr_engine != "none":
         reader.warm_up_in_background()  # model loading must not delay the first read_screen
+
+
+# ---------------------------------------------------------------- ESP32 USB-HID bridge (physical keyboard / mouse)
+
+if cfg.hid_tools:
+    bridge = hid_mod.HidBridge(hid_mod.HidConfig.from_env())
+
+    async def _hid(fn, *args, **kwargs) -> Content:
+        try:
+            return [_text(await anyio.to_thread.run_sync(partial(fn, *args, **kwargs)))]
+        except hid_mod.HidError as e:
+            return _err(e)
+        except Exception as e:  # unexpected errors still reach the model as text
+            return _err(f"{type(e).__name__}: {e}")
+
+    @tool(description=(
+        "Find ESP32-HID bridge devices on the local network with a UDP broadcast probe (waits about 1.2 s). "
+        "Returns a summary line and a JSON array with ip, port, mac, mode, ssid. Input tools discover and cache "
+        "the device automatically; use this when discovery fails or after a Wi-Fi change."
+    ))
+    async def hid_discover() -> Content:
+        return await _hid(bridge.discover)
+
+    @tool(description=(
+        "Get status and health information from the ESP32-HID bridge as JSON (mode, ip, ssid, rssi, hid_ready, "
+        "uptime...). Use it to confirm the keyboard/mouse bridge is reachable and ready before sending input."
+    ))
+    async def hid_status() -> Content:
+        return await _hid(bridge.status)
+
+    @tool(description=(
+        "Type literal text on the other computer through the ESP32 USB keyboard (键盘输入). Supports printable ASCII "
+        "plus \\n, \\r, \\t; other characters (Chinese, emoji) are skipped by the device. Returns JSON with ok, typed "
+        "and skipped. Max 1024 characters. Use keyboard_key for shortcuts and special keys."
+    ))
+    async def keyboard_type(
+        text: Annotated[Any, WithJsonSchema({
+            "type": "string", "minLength": 1, "maxLength": 1024,
+            "description": "Literal text to type (ASCII printable plus newline, carriage return, tab; 1-1024 characters).",
+        })],
+    ) -> Content:
+        return await _hid(bridge.keyboard_type, text)
+
+    @tool(description=(
+        "Press a key or key combination on the other computer (键盘按键/快捷键), e.g. keys=[\"CTRL\",\"C\"] or "
+        'combo="ctrl+c", "win+r", "alt+tab", "enter". Provide keys (1-8 key names, pressed in order and released in '
+        "reverse order) or combo (+ separated; keys wins if both are given). Keys are sent as physical presses without "
+        "implicit Shift, so use keyboard_type for literal text. Valid key names: " + hid_mod.KEY_NAMES_TEXT + "."
+    ))
+    async def keyboard_key(
+        keys: Annotated[Any, WithJsonSchema({
+            "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 8,
+            "description": 'Key names to press, e.g. ["CTRL","C"] or ["ENTER"]. Takes precedence over combo.',
+        })] = None,
+        combo: Annotated[Any, WithJsonSchema({
+            "type": "string",
+            "description": 'Key combination string, e.g. "ctrl+c", "ctrl+shift+esc", "win+r" or "enter". Used when keys is not given.',
+        })] = None,
+    ) -> Content:
+        return await _hid(bridge.keyboard_key, keys, combo)
+
+    @tool(description=(
+        "Release all currently held keyboard keys on the ESP32. Use it if a combo was interrupted or keys appear "
+        "stuck. Use hid_release_all to release both keyboard keys and mouse buttons."
+    ))
+    async def keyboard_release() -> Content:
+        return await _hid(bridge.keyboard_release)
+
+    @tool(description=(
+        "Move the mouse pointer by a relative offset in pixels (鼠标移动): dx > 0 moves right, dx < 0 left; dy > 0 "
+        "moves down, dy < 0 up. Relative, NOT an absolute screen position; the device clamps each call to -5000..5000 "
+        "per axis, so repeat for larger moves. Take a screenshot afterwards to check where the pointer went."
+    ))
+    async def mouse_move(
+        dx: Annotated[Any, WithJsonSchema({
+            "type": "integer",
+            "description": "Relative horizontal movement in pixels; positive = right, negative = left (clamped to -5000..5000).",
+        })],
+        dy: Annotated[Any, WithJsonSchema({
+            "type": "integer",
+            "description": "Relative vertical movement in pixels; positive = down, negative = up (clamped to -5000..5000).",
+        })],
+    ) -> Content:
+        return await _hid(bridge.mouse_move, dx, dy)
+
+    @tool(description=(
+        "Click a mouse button at the current pointer position (鼠标点击). button defaults to left; count is 1-5 and "
+        "defaults to 1 (use 2 for double-click). Move the pointer first with mouse_move. For press-and-hold use "
+        "mouse_button; for press-move-release use mouse_drag."
+    ))
+    async def mouse_click(
+        button: Annotated[Any, WithJsonSchema({
+            "type": "string", "enum": ["left", "right", "middle"],
+            "description": 'Mouse button: "left" (default), "right" or "middle".',
+        })] = "left",
+        count: Annotated[Any, WithJsonSchema({
+            "type": "integer", "minimum": 1, "maximum": 5,
+            "description": "Number of clicks, 1-5. Default 1; 2 = double-click.",
+        })] = 1,
+    ) -> Content:
+        return await _hid(bridge.mouse_click, button, count)
+
+    @tool(description=(
+        "Drag with a mouse button (鼠标拖动): press and hold the button (default left), move the pointer by the "
+        "relative pixel offset dx/dy, then release it. The button is released even if the move fails. Use for "
+        "drag-and-drop, selecting text, moving windows or sliders. Position the pointer first with mouse_move."
+    ))
+    async def mouse_drag(
+        dx: Annotated[Any, WithJsonSchema({
+            "type": "integer", "description": "Relative horizontal drag distance in pixels; positive = right, negative = left.",
+        })],
+        dy: Annotated[Any, WithJsonSchema({
+            "type": "integer", "description": "Relative vertical drag distance in pixels; positive = down, negative = up.",
+        })],
+        button: Annotated[Any, WithJsonSchema({
+            "type": "string", "enum": ["left", "right", "middle"],
+            "description": 'Mouse button: "left" (default), "right" or "middle".',
+        })] = "left",
+    ) -> Content:
+        return await _hid(bridge.mouse_drag, dx, dy, button)
+
+    @tool(description=(
+        "Scroll the mouse wheel at the current pointer position (鼠标滚轮): dy ticks, positive scrolls up and "
+        "negative scrolls down (e.g. dy=-3 scrolls down 3 notches); optional dx horizontal ticks (default 0)."
+    ))
+    async def mouse_scroll(
+        dy: Annotated[Any, WithJsonSchema({
+            "type": "integer", "description": "Vertical wheel ticks; positive scrolls up, negative scrolls down.",
+        })],
+        dx: Annotated[Any, WithJsonSchema({
+            "type": "integer", "description": "Optional horizontal wheel ticks. Default 0.",
+        })] = 0,
+    ) -> Content:
+        return await _hid(bridge.mouse_scroll, dy, dx)
+
+    @tool(description=(
+        'Press (action "down") or release (action "up") a mouse button at the current pointer position, for custom '
+        'hold or gesture sequences. Always pair a "down" with an "up" (or call hid_release_all) so a button is not '
+        "left held. For a normal click use mouse_click; for press-move-release use mouse_drag."
+    ))
+    async def mouse_button(
+        button: Annotated[Any, WithJsonSchema({
+            "type": "string", "enum": ["left", "right", "middle"],
+            "description": 'Mouse button: "left", "right" or "middle".',
+        })],
+        action: Annotated[Any, WithJsonSchema({
+            "type": "string", "enum": ["down", "up"],
+            "description": '"down" presses and holds the button; "up" releases it.',
+        })],
+    ) -> Content:
+        return await _hid(bridge.mouse_button, button, action)
+
+    @tool(description=(
+        "Safety release: release every held keyboard key and every held mouse button on the ESP32 at once (松开全部键鼠). "
+        "Use it after an interrupted drag or typing, or whenever keyboard/mouse input might be stuck on the other computer."
+    ))
+    async def hid_release_all() -> Content:
+        return await _hid(bridge.release_all)
+
+    @tool(description=(
+        "Scan for nearby 2.4GHz Wi-Fi networks with the ESP32 radio. Returns JSON with ok and a networks array "
+        "(ssid, rssi, channel, secure). Use it to choose an SSID before wifi_connect."
+    ))
+    async def wifi_scan() -> Content:
+        return await _hid(bridge.wifi_scan)
+
+    @tool(description=(
+        "Connect the ESP32-HID bridge to a 2.4GHz Wi-Fi network: ssid required, password optional (empty for open "
+        "networks). Takes up to ~31 s; the device retries 3 times and falls back to setup AP ESP32-HID-Setup "
+        "(192.168.4.1) on failure. Returns JSON with connected, ip, mode, message and a note; on success the server "
+        "rediscovers the device at its new IP. If this computer was on the ESP32-HID-Setup hotspot, reconnect it to "
+        "the target Wi-Fi afterwards."
+    ))
+    async def wifi_connect(
+        ssid: Annotated[Any, WithJsonSchema({
+            "type": "string", "minLength": 1, "description": "SSID of the 2.4GHz Wi-Fi network to join.",
+        })],
+        password: Annotated[Any, WithJsonSchema({
+            "type": "string", "description": 'Wi-Fi password; omit or use "" for an open network.',
+        })] = "",
+    ) -> Content:
+        return await _hid(bridge.wifi_connect, ssid, password)
+
+    @tool(description=(
+        "Erase the ESP32's saved Wi-Fi credentials and reboot it into setup AP mode (POST /api/wifi/forget). The "
+        'device comes back as Wi-Fi access point "ESP32-HID-Setup" at 192.168.4.1; the cached endpoint is cleared.'
+    ))
+    async def wifi_forget() -> Content:
+        return await _hid(bridge.wifi_forget)
